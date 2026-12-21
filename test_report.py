@@ -1,11 +1,12 @@
 """Integration tests use a disposable local Git history and synthetic workflows."""
-from contextlib import redirect_stdout
-from io import StringIO
-from pathlib import Path
+
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 import report
@@ -36,19 +37,26 @@ class Pilot(unittest.TestCase):
     def commit(self, text):
         self.workflow.write_text(text)
         self.git("add", ".")
-        self.git("-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
-                 "-c", "core.hooksPath=/dev/null", "commit", "--no-gpg-sign", "-qm", "test: fixture")
+        self.git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "--no-gpg-sign",
+            "-qm",
+            "test: fixture",
+        )
 
     def run_cli(self, ref="HEAD"):
-        return subprocess.check_output(
-            [sys.executable, report.__file__, self.repo, ref], text=True
-        )
+        return subprocess.check_output([sys.executable, report.__file__, self.repo, ref], text=True)
 
     def test_revision_and_new_findings(self):
         (self.repo / ".github/dependabot.yml").write_text("{}")
         self.commit(BASE)
-        self.commit(BASE.replace("echo ok", "echo updated") +
-                    "      - uses: actions/checkout@v6\n")
+        self.commit(BASE.replace("echo ok", "echo updated") + "      - uses: actions/checkout@v6\n")
         self.workflow.write_text("uncommitted: [")
         before = self.git("status", "--porcelain")
         self.assertIn("No selected findings", self.run_cli("HEAD~1"))
@@ -60,10 +68,21 @@ class Pilot(unittest.TestCase):
         self.assertEqual(before, self.git("status", "--porcelain"))
 
     def test_checkout_values_and_full_pins(self):
-        steps = "".join(f"      - uses: actions/checkout@{PIN}\n"
-                        f"        with:\n          persist-credentials: {value}\n"
-                        for value in ["false", "'false'", "False", "FALSE", "FaLsE",
-                                      "true", "off", "no", "${{ github.event.forced }}"])
+        steps = "".join(
+            f"      - uses: actions/checkout@{PIN}\n"
+            f"        with:\n          persist-credentials: {value}\n"
+            for value in [
+                "false",
+                "'false'",
+                "False",
+                "FALSE",
+                "FaLsE",
+                "true",
+                "off",
+                "no",
+                "${{ github.event.forced }}",
+            ]
+        )
         self.commit(BASE + steps + "      - uses: ./local\n")
         output = self.run_cli()
         self.assertNotIn("INCOMPLETE", output)
@@ -95,19 +114,31 @@ jobs:
         self.assertNotIn("Missing workflow permissions", output)
 
     def test_inherited_finding_without_parent(self):
-        data = [{"ident": "excessive-permissions", "locations": [{
-            "symbolic": {"kind": "Primary", "key": {"Local": {"verbatim_path": "ci.yml"}},
-                         "route": {"route": [{"Key": "jobs"}, {"Key": "build"}]}},
-            "concrete": {"location": {"start_point": {"row": 5}}},
-        }]}]
+        data = [
+            {
+                "ident": "excessive-permissions",
+                "locations": [
+                    {
+                        "symbolic": {
+                            "kind": "Primary",
+                            "key": {"Local": {"verbatim_path": "ci.yml"}},
+                            "route": {"route": [{"Key": "jobs"}, {"Key": "build"}]},
+                        },
+                        "concrete": {"location": {"start_point": {"row": 5}}},
+                    }
+                ],
+            }
+        ]
         findings = report.defaultdict(list)
         report.route(data, findings, report.Counter())
         self.assertEqual(findings["excessive-permissions"], ["ci.yml:6"])
 
     def test_distinct_findings(self):
-        self.commit(BASE.replace("permissions: {}", "permissions: write-all")
-                    .replace("on: push", "on: pull_request_target")
-                    .replace("    steps:", "    if: ${{ github.event.forced }} extra\n    steps:"))
+        self.commit(
+            BASE.replace("permissions: {}", "permissions: write-all")
+            .replace("on: push", "on: pull_request_target")
+            .replace("    steps:", "    if: ${{ github.event.forced }} extra\n    steps:")
+        )
         output = self.run_cli()
         standards, security = output.split("Workflow security · complete")
         self.assertIn("Review permission scope", standards)
