@@ -26,3 +26,27 @@ jobs:
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync ty check
       - run: uv run --no-sync python -m unittest -v
+
+  smoke:
+    name: Composite action smoke
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run the local composite action
+        uses: ./
+      - name: Verify both advisory reports
+        shell: bash
+        run: |
+          # Check the Markdown sent to the job summary. Findings are advisory.
+          reports=("$RUNNER_TEMP"/standards.*/report.md)
+          test "${#reports[@]}" -eq 1
+          report=${reports[0]}
+          grep -E "^$(git rev-parse HEAD | cut -c1-12) · [1-9][0-9]* workflows · advisory$" "$report"
+          grep -Fx '## Standards · complete' "$report"
+          grep -Fx '## Workflow Security · complete' "$report"
+          echo "Sections with no selected findings: $(grep -Fxc '  No selected findings' "$report")"

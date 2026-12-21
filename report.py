@@ -155,10 +155,17 @@ def route(data, findings, other):
 
 
 def safe(text):
-    return re.sub(r"[^a-zA-Z0-9./_ :+-]", "?", text)[:160]
+    return re.sub(r"[^a-zA-Z0-9./_ :+-]|:{2,}", "?", text)[:160]
 
 
-def report(repo, revision):
+def report(repo, revision, *, markdown=False):
+    def heading(title, incomplete):
+        status = "INCOMPLETE" if incomplete else "complete"
+        if markdown:
+            print(f"\n## {title.title()} · {status}\n")
+        else:
+            print(f"\n{title} · {status}")
+
     findings = defaultdict(list)
     other = Counter()
     errors = []
@@ -167,8 +174,11 @@ def report(repo, revision):
         try:
             commit, paths, updater = snapshot(repo, revision, root)
         except ERRORS:
-            print("Standards: INCOMPLETE\nWorkflow security: INCOMPLETE")
-            print("Cannot build snapshot. Check the revision, file types and filename collisions.")
+            for title in ("Standards", "Workflow security"):
+                heading(title, True)
+                print(
+                    "Cannot build snapshot. Check the revision, file types and filename collisions."
+                )
             return
         print(f"{commit[:12]} · {len(paths)} workflows · advisory")
         if not updater:
@@ -191,9 +201,13 @@ def report(repo, revision):
         ("Standards", STANDARDS, errors),
         ("Workflow security", SECURITY, security_errors),
     ]:
-        print(f"\n{title} · {'INCOMPLETE' if issues else 'complete'}")
-        for issue in issues:
+        heading(title, bool(issues))
+        if markdown:
+            print("```text")
+        for issue in issues[:30]:
             print(f"  Warning: {issue}")
+        if len(issues) > 30:
+            print(f"  ... {len(issues) - 30} more warnings")
         for rule, label in rules.items():
             hits = findings[rule]
             if hits:
@@ -204,6 +218,8 @@ def report(repo, revision):
                     print(f"    ... {len(hits) - 30} more")
         if not issues and not any(findings[key] for key in rules):
             print("  No selected findings")
+        if markdown:
+            print("```\n")
     print("Permissions and checkout persistence appear under Standards.")
     if other:
         print("Outside pilot:", ", ".join(f"{safe(k)} ({v})" for k, v in sorted(other.items())))
@@ -213,5 +229,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path)
     parser.add_argument("revision", nargs="?", default="HEAD")
+    parser.add_argument("--markdown", action="store_true", help="format as a GitHub job summary")
     args = parser.parse_args()
-    report(args.repo, args.revision)
+    report(args.repo, args.revision, markdown=args.markdown)
