@@ -1,14 +1,14 @@
 """Advisory workflow reports for a local Git revision."""
 
 import argparse
-from collections import Counter, defaultdict
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
 
 import yaml
 
@@ -34,20 +34,32 @@ SECURITY = {
     "secrets-inherit": "Inherited secrets",
     "hardcoded-container-credentials": "Hardcoded container credentials",
 }
-ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
-          AttributeError, StopIteration, RecursionError, yaml.YAMLError)
+ERRORS = (
+    OSError,
+    subprocess.SubprocessError,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    StopIteration,
+    RecursionError,
+    yaml.YAMLError,
+)
 
 
 def snapshot(repo, revision, root):
     """Read committed blobs only. Never check out or execute consumer code."""
+
     def git(*args):
         return subprocess.check_output(
             ["git", "--no-lazy-fetch", "-C", repo, *args],
-            stderr=subprocess.DEVNULL, timeout=30,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
         )
 
-    commit = git("rev-parse", "--verify", "--end-of-options",
-                 revision + "^{commit}").decode().strip()
+    commit = (
+        git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
+    )
     workflows = []
     updater = False
     for record in git("ls-tree", "-rz", commit).split(b"\0"):
@@ -87,16 +99,32 @@ def checkout_gaps(file):
 
 def analyze(root, paths):
     tool = Path(sys.executable).with_name("zizmor")
-    options = dict(cwd=root, timeout=60, stderr=subprocess.DEVNULL,
-                   env={"HOME": str(root), "PATH": os.defpath})
-    if subprocess.check_output([tool, "--version"], **options).strip() != b"zizmor 1.33.1":
+
+    def invoke(*args: str) -> bytes:
+        return subprocess.check_output(
+            [tool, *args],
+            cwd=root,
+            timeout=60,
+            stderr=subprocess.DEVNULL,
+            env={"HOME": str(root), "PATH": os.defpath},
+        )
+
+    if invoke("--version").strip() != b"zizmor 1.33.1":
         raise ValueError("Unexpected zizmor version")
-    data = json.loads(subprocess.check_output([
-        tool, "--offline", "--no-config", "--no-ignores", "--strict-collection",
-        "--pedantic", "--format=json-v1", "--no-exit-codes", *paths,
-    ], **options))
+    data = json.loads(
+        invoke(
+            "--offline",
+            "--no-config",
+            "--no-ignores",
+            "--strict-collection",
+            "--pedantic",
+            "--format=json-v1",
+            "--no-exit-codes",
+            *paths,
+        )
+    )
     if not isinstance(data, list):
-        raise ValueError("Expected JSON findings")
+        raise TypeError("Expected JSON findings")
     return data
 
 
@@ -109,8 +137,7 @@ def route(data, findings, other):
         if rule not in STANDARDS and rule not in SECURITY:
             other[rule] += 1
             continue
-        primary = next(loc for loc in item["locations"]
-                       if loc["symbolic"]["kind"] == "Primary")
+        primary = next(loc for loc in item["locations"] if loc["symbolic"]["kind"] == "Primary")
         symbolic = primary["symbolic"]
         file = Path(symbolic["key"]["Local"]["verbatim_path"]).name
         keys = symbolic["route"]["route"]
@@ -160,8 +187,10 @@ def report(repo, revision):
             except ERRORS:
                 errors.append(f"Checkout inspection failed for {safe(path)}")
 
-    for title, rules, issues in [("Standards", STANDARDS, errors),
-                                 ("Workflow security", SECURITY, security_errors)]:
+    for title, rules, issues in [
+        ("Standards", STANDARDS, errors),
+        ("Workflow security", SECURITY, security_errors),
+    ]:
         print(f"\n{title} · {'INCOMPLETE' if issues else 'complete'}")
         for issue in issues:
             print(f"  Warning: {issue}")
