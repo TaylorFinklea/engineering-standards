@@ -1,6 +1,7 @@
 # Engineering standards
 
-Read-only local reporting for GitHub Actions workflows at a committed Git revision.
+For maintainers who want to review GitHub Actions workflows before merging a
+change, this tool inspects a committed Git revision in a local repository.
 The checker prints two advisory sections to the terminal. It never runs the
 workflows, updates the target checkout or posts results.
 
@@ -11,7 +12,7 @@ hash-locked dependencies into a local virtual environment. This initial setup
 can use the network.
 
 ```sh
-uv sync --locked --python 3.14
+uv sync --locked --no-dev
 ```
 
 ## Run
@@ -20,6 +21,8 @@ uv sync --locked --python 3.14
 .venv/bin/python report.py /path/to/local/repository HEAD
 .venv/bin/python report.py /path/to/local/repository v1.0.0
 ```
+
+## Architecture
 
 The revision defaults to HEAD. Only committed files are considered. Git reads
 local objects with lazy fetching disabled. The checker copies regular workflow
@@ -46,12 +49,27 @@ the snapshot. No GitHub access or tokens are needed.
 This does not verify tag comments, commit provenance, minimum necessary
 permissions, live dependency updates or coverage of each ecosystem. Review
 the scope of any write grants and the context of upstream warnings manually.
-There is no CI integration, enforcement or release step.
+The quality checks for this project run independently of advisory findings.
+
+## Release and rollback
+
+The command runs locally without a service deployment. Use a reviewed release
+commit for repeatable results. Release notes identify the commit and the tool
+versions that affect the report. If a release changes findings unexpectedly,
+return to the previous verified revision and sync its lockfile before rerunning.
+Compare reports against the same target commit.
 
 ## Test and maintain
 
+CI checks pull requests and pushes to `main`. To reproduce it locally, include
+development dependencies and run these commands from the project root.
+
 ```sh
-.venv/bin/python -m unittest -v
+uv sync --locked
+uv run --no-sync ruff check .
+uv run --no-sync ruff format --check .
+uv run --no-sync ty check
+uv run --no-sync python -m unittest -v
 ```
 
 Tests create disposable local repositories with synthetic workflows. When
