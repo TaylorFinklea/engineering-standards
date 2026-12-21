@@ -2,8 +2,8 @@
 
 For maintainers who want to review GitHub Actions workflows before merging a
 change, this tool inspects a committed Git revision in a local repository.
-The checker prints two advisory sections to the terminal. It never runs the
-workflows, updates the target checkout or posts results.
+The CLI prints two advisory sections. The composite action writes them to
+the job summary. Neither runs the inspected workflows or edits the checkout.
 
 ## Setup
 
@@ -20,6 +20,27 @@ uv sync --locked --no-dev
 ```sh
 .venv/bin/python report.py /path/to/local/repository HEAD
 .venv/bin/python report.py /path/to/local/repository v1.0.0
+```
+
+## Composite action
+
+The root `action.yml` expects a Linux runner and a checkout of the target
+commit at the workspace root. Use a dedicated, optional `pull_request` job
+with `contents: read` and checkout credentials disabled. No secrets are needed.
+Pin the action to a reviewed full commit SHA with a release version comment.
+Never run a pull request's own copy of the action in a privileged job.
+
+The action sets up uv, installs locked runtime dependencies under the runner
+temporary directory, and inspects the checkout's HEAD. Setup may need network
+access. Analysis runs offline. **Standards** and **Workflow Security** appear
+as separate sections in one job summary. Setup or execution failures emit a
+warning and mark both sections **INCOMPLETE**. Check the headings even when
+the job succeeds. A failure before the action starts cannot produce a report.
+
+Preview the Markdown without invoking GitHub Actions.
+
+```sh
+.venv/bin/python report.py --markdown /path/to/local/repository HEAD
 ```
 
 ## Architecture
@@ -57,7 +78,8 @@ The command runs locally without a service deployment. Use a reviewed release
 commit for repeatable results. Release notes identify the commit and the tool
 versions that affect the report. If a release changes findings unexpectedly,
 return to the previous verified revision and sync its lockfile before rerunning.
-Compare reports against the same target commit.
+Compare reports against the same target commit. For an action consumer,
+restore the previous pinned SHA and its version comment in the workflow.
 
 ## Test and maintain
 
@@ -72,7 +94,13 @@ uv run --no-sync ty check
 uv run --no-sync python -m unittest -v
 ```
 
-Tests create disposable local repositories with synthetic workflows. When
-upgrading zizmor, update the exact version in pyproject.toml and report.py,
-refresh uv.lock, and verify JSON locations, selected rule IDs, advisory exit
-behavior and out-of-scope rule counts against the fixtures.
+Tests create disposable repositories and run the composite action's Bash step
+using a local uv cache populated by the sync above. They simulate the setup
+step outcome and runner environment. GitHub runner behavior requires separate
+verification.
+
+The Dependabot configuration requests weekly uv and GitHub Actions checks
+with a seven-day cooldown for routine version updates. When upgrading zizmor,
+update the exact version in `pyproject.toml` and `report.py`, refresh `uv.lock`,
+and verify JSON locations, selected rule IDs, advisory exit behavior and
+out-of-scope rule counts against the fixtures.

@@ -1,5 +1,6 @@
 """Integration tests use a disposable local Git history and synthetic workflows."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,8 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 import report
 
@@ -52,6 +55,80 @@ class Pilot(unittest.TestCase):
 
     def run_cli(self, ref="HEAD"):
         return subprocess.check_output([sys.executable, report.__file__, self.repo, ref], text=True)
+
+    def run_action(self, setup="success", **env):
+        # Execute the manifest's actual Bash step, substituting only the runner context.
+        action = Path(report.__file__).parent
+        steps = yaml.safe_load((action / "action.yml").read_text())["runs"]["steps"]
+        install, run = steps
+        self.assertTrue(install["continue-on-error"])
+        self.assertTrue(run["continue-on-error"])
+        self.assertEqual(run["env"]["SETUP_OUTCOME"], "${{ steps.uv.outcome }}")
+        self.assertEqual(run["if"], "${{ !cancelled() }}")
+        with tempfile.TemporaryDirectory(prefix="runner temp ") as tmp:
+            summary = Path(tmp) / "summary.md"
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", run["run"]],
+                cwd=self.repo,
+                env={
+                    **os.environ,
+                    "UV_OFFLINE": "1",
+                    "SETUP_OUTCOME": setup,
+                    "RUNNER_TEMP": tmp,
+                    "GITHUB_ACTION_PATH": str(action),
+                    "GITHUB_WORKSPACE": str(self.repo),
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                    **env,
+                },
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return summary.read_text(), result.stdout
+
+    def test_action_isolated_and_advisory(self):
+        (self.repo / "uv.toml").write_text("invalid = [")
+        (self.repo / "report.py").write_text("raise SystemExit(1)")
+        (self.repo / ".github/dependabot.yml").write_text("{}")
+        self.commit(BASE)
+        summary, log = self.run_action()
+        self.assertEqual(summary.count("No selected findings"), 2, summary)
+        self.assertNotIn("::warning::", log)
+        self.workflow = self.workflow.with_name("::warning::untrusted.yml")
+        self.commit(
+            BASE.replace("on: push", "on: pull_request_target")
+            + "      - uses: actions/checkout@v6\n"
+        )
+        summary, log = self.run_action()
+        standards, security = summary.split("## Workflow Security · complete")
+        self.assertIn("## Standards · complete", standards)
+        self.assertIn("Unpinned references (1)", standards)
+        self.assertIn("Checkout needs persist-credentials false (1)", standards)
+        self.assertNotIn("Privileged trigger", standards)
+        self.assertIn("Privileged trigger (1)", security)
+        self.assertNotIn("Unpinned references", security)
+        self.assertNotIn("::warning::", summary + log)
+        self.assertFalse((self.repo / ".venv").exists())
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_action_incomplete(self):
+        self.commit("broken: [")
+        for case in ({}, {"setup": "failure"}, {"GITHUB_ACTION_PATH": str(self.repo)}):
+            with self.subTest(case=case):
+                summary, log = self.run_action(**case)
+                self.assertIn("## Standards · INCOMPLETE", summary)
+                self.assertIn("## Workflow Security · INCOMPLETE", summary)
+                self.assertNotIn("No selected findings", summary)
+                self.assertIn("::warning::", log)
+
+    def test_dependabot(self):
+        path = Path(report.__file__).parent / ".github/dependabot.yml"
+        data = yaml.safe_load(path.read_text())
+        self.assertEqual(data["version"], 2)
+        self.assertCountEqual(
+            [(item["package-ecosystem"], item["directory"]) for item in data["updates"]],
+            [("uv", "/"), ("github-actions", "/")],
+        )
 
     def test_revision_and_new_findings(self):
         (self.repo / ".github/dependabot.yml").write_text("{}")
