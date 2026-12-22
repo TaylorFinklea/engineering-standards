@@ -144,6 +144,70 @@ class Pilot(unittest.TestCase):
         self.assertNotIn("INCOMPLETE", output)
         self.assertEqual(before, self.git("status", "--porcelain"))
 
+    def test_cli_from_subdirectory_uses_repository_root(self):
+        (self.repo / ".github/dependabot.yml").write_text("{}")
+        subdir = self.repo / "src"
+        nested = subdir / ".github/workflows/nested.yml"
+        nested.parent.mkdir(parents=True)
+        nested.write_text(BASE)
+        self.commit(BASE + "      - uses: actions/checkout@v7\n")
+        output = subprocess.check_output([sys.executable, report.__file__, subdir], text=True)
+        self.assertEqual(output, self.run_cli())
+        self.assertIn("check.yml / build step 2", output)
+        self.assertNotIn("Missing updater", output)
+
+    def test_unsafe_checkout_is_security_only(self):
+        (self.repo / ".github/dependabot.yml").write_text("{}")
+        self.commit(
+            BASE.replace("on: push", "on: pull_request")
+            + f"      - uses: actions/checkout@{PIN}\n"
+            + "        with:\n"
+            + "          persist-credentials: false\n"
+            + "          allow-unsafe-pr-checkout: true\n"
+        )
+        summary, _ = self.run_action()
+        standards, security = summary.split("## Workflow Security · complete")
+        self.assertIn("No selected findings", standards)
+        self.assertIn("Unsafe PR checkout enabled (1)", security)
+        self.assertNotIn("No selected findings", security)
+        self.assertNotIn("unsafe-checkout", summary)
+
+    def test_selected_zizmor_rules_reach_their_sections(self):
+        self.commit("""on: release
+permissions: {}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    container:
+      image: example.invalid/fixture
+      credentials:
+        username: fixture
+        password: placeholder
+    env:
+      LABEL: ${{ github.event.release.draft && '' || 'public' }}
+    steps:
+      - uses: actions/cache@v4
+        with:
+          path: build
+          key: fixture
+      - run: echo "${{ github.event.release.name }}"
+  call:
+    uses: example/repo/.github/workflows/build.yml@v1
+    secrets: inherit
+""")
+        standards, security = self.run_cli().split("Workflow security · complete")
+        self.assertIn("Unreliable conditional expression (1)", standards)
+        self.assertNotIn("Unreliable conditional expression", security)
+        for label in (
+            "Template injection",
+            "Cache poisoning",
+            "Inherited secrets",
+            "Hardcoded container credentials",
+        ):
+            with self.subTest(label=label):
+                self.assertIn(f"{label} (1)", security)
+                self.assertNotIn(label, standards)
+
     def test_checkout_values_and_full_pins(self):
         steps = "".join(
             f"      - uses: actions/checkout@{PIN}\n"

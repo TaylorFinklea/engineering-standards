@@ -28,7 +28,7 @@ STANDARDS = {
 }
 SECURITY = {
     "dangerous-triggers": "Privileged trigger",
-    "dangerous-checkout": "Untrusted checkout",
+    "unsafe-checkout": "Unsafe PR checkout enabled",
     "template-injection": "Template injection",
     "cache-poisoning": "Cache poisoning",
     "secrets-inherit": "Inherited secrets",
@@ -62,7 +62,7 @@ def snapshot(repo, revision, root):
     )
     workflows = []
     updater = False
-    for record in git("ls-tree", "-rz", commit).split(b"\0"):
+    for record in git("ls-tree", "--full-tree", "-rz", commit).split(b"\0"):
         if not record:
             continue
         meta, name = record.split(b"\t", 1)
