@@ -45,7 +45,8 @@ Preview the Markdown without invoking GitHub Actions.
 
 ## Architecture
 
-The revision defaults to HEAD. Only committed files are considered. Git reads
+The revision defaults to HEAD. A path inside a repository selects the whole
+repository at that revision. Only committed files are considered. Git reads
 local objects with lazy fetching disabled. The checker copies regular workflow
 blobs to a temporary directory and runs pinned zizmor offline with no repository
 configuration or ignore directives. This checks literal pins even if the source
@@ -66,6 +67,9 @@ the snapshot. No GitHub access or tokens are needed.
   collection or analysis failures are advisory and return zero. Check both
   section headings before interpreting a clean result. Each rule shows up to
   30 locations. Existing and newly introduced issues are treated equally.
+  If zizmor cannot parse one workflow, both sections are incomplete and
+  zizmor findings for all workflows are unavailable. The independent checkout
+  and updater checks can still report findings.
 
 This does not verify tag comments, commit provenance, minimum necessary
 permissions, live dependency updates or coverage of each ecosystem. Review
