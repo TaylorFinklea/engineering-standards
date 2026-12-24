@@ -2,7 +2,7 @@
 name = "engineering-standards"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["zizmor==1.33.1", "pyyaml==6.0.3"]
+dependencies = ["zizmor==1.33.1", "pyyaml==6.0.5"]
 
 [dependency-groups]
 dev = [
